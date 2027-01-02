@@ -11,6 +11,7 @@ async function check() {
       const row = pending.shift();
       try {
         const data = await load(row);
+        if (data.notice) console.log("::warning::" + data.notice);
         console.log(row.name, data.sites.length, "个点播站", data.lives?.length || 0, "组直播");
       } catch {
         failures.push(row.name);

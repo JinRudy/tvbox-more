@@ -116,3 +116,15 @@ test("oversize content and HTML rejected, no caching on outage", async t => {
   assert.equal(res.code, 502);
   assert.equal(res.headers["Cache-Control"], "no-store");
 });
+
+test("single-origin anime depot uses a labelled snapshot only during an outage", async () => {
+  const row = author("yingmi");
+  const snap = await load(row, async () => { throw new Error("timeout"); });
+  assert.match(snap.notice, /备用配置/);
+  assert.equal(snap.sites.length, 27);
+  assert.equal(snap.sites[0].api, "https://www.yingm.cc/dm/js/drpy2.min.js");
+  assert.doesNotMatch(JSON.stringify(snap), /[?&](token|key|password|auth)=/i);
+  const fresh = await load(row, async () => sample());
+  assert.equal(fresh.notice, undefined);
+  assert.equal(fresh.sites.length, 2);
+});

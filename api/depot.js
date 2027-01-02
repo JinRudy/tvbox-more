@@ -114,7 +114,14 @@ async function load(row, read = readJSON) {
   }
   try { return await attempt(first); } catch { /* invalid or unavailable */ }
   const remaining = candidates(row, await hints).filter(entry => entry.url !== first.url);
-  if (!remaining.length) throw new Error("unavailable");
+  if (!remaining.length) {
+    if (row.id === "yingmi") {
+      const cached = normalize(require("../config/yingmi-fallback.json"), first.base);
+      cached.notice = "动漫城上游暂不可达，使用 2027-01-02 备用配置";
+      return cached;
+    }
+    throw new Error("unavailable");
+  }
   return Promise.any(remaining.map(attempt));
 }
 
@@ -128,6 +135,7 @@ async function handler(req, res) {
   if (!row) return res.status(404).json({ msg: "未知仓位" });
   try {
     const data = await load(row);
+    res.setHeader("X-Depot-Source", data.notice ? "snapshot" : "upstream");
     res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
     res.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60, stale-if-error=86400");
     if (req.method === "HEAD") return res.status(200).end();
