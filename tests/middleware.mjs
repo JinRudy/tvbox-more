@@ -33,8 +33,11 @@ test("valid key follows both same-origin children only", async () => {
   assert.match(res.headers.get("Cache-Control"), /no-store/);
   const data = await res.json();
   assert.deepEqual(data.lives, depot.lives);
-  assert.equal(data.urls.length, 2);
-  for (const [i, item] of data.urls.entries()) {
+  assert.equal(data.urls.length, depot.urls.length);
+  assert.deepEqual(data.urls.slice(2), depot.urls.slice(2));
+  assert.ok(data.urls.length > 2);
+  assert.doesNotMatch(JSON.stringify(data.urls.slice(2)), /fixture-only|key=/);
+  for (const [i, item] of data.urls.slice(0, 2).entries()) {
     const url = new URL(item.url);
     assert.equal(url.origin, host);
     assert.equal(url.pathname, ["/tvboxvod.json", "/tvboxbackup.json"][i]);
@@ -50,7 +53,8 @@ test("valid key follows both same-origin children only", async () => {
 
 test("external destinations, query tricks and broken JSON cannot receive the key", async () => {
   for (const url of ["https://other.example/tvboxvod.json", "//other.example/tvboxbackup.json",
-    "./tvboxvod.json?next=elsewhere", "./../tvboxvod.json", "./tvboxvod.json.bak"]) {
+    "./tvboxvod.json?next=elsewhere", "./../tvboxvod.json", "./tvboxvod.json.bak",
+    "https://tv-bilibili.minifog.org.cn/depot/x.json?key=bad", "https://tv-bilibili.minifog.org.cn/depot/../tvboxvod.json"]) {
     const res = await handle("/tvboxmuti.json" + query, { next: () => Response.json({urls: [{url}]}) });
     assert.equal(res.status, 502);
     assert.doesNotMatch(await res.text(), /fixture-only/);

@@ -36,7 +36,9 @@ jobs:
       - name: 配置、探测逻辑与私有入口回归测试
         run: |
           python3 -m unittest discover tests
-          node --test tests/middleware.mjs
+          node --test tests/*.mjs
+      - name: 检查作者整仓及候补入口
+        run: node scripts/check_depots.cjs
       - name: 云端复测候选，预览结果不发布
         run: python3 -u scripts/generate.py --cloud
       - name: 查看上游新增的原生接口
@@ -78,7 +80,7 @@ jobs:
         run: |
           python3 -u scripts/generate.py --cloud --publish
           (cd tests && python3 -m unittest test_tvbox test_tvboxmuti test_tvboxvod)
-          node --test tests/middleware.mjs
+          node --test tests/*.mjs
       - name: 仅提交验收通过的文件组
         env:
           LIVE: ${{ steps.live.outcome }}
@@ -100,3 +102,6 @@ jobs:
       - name: 报告待审核的新地址，不修改候选池
         if: always() && !cancelled() && inputs.target != 'live'
         run: python3 scripts/discover.py
+      - name: 检查作者整仓，不因单次超时删除仓位
+        if: always() && !cancelled() && steps.node.outcome == 'success'
+        run: node scripts/check_depots.cjs

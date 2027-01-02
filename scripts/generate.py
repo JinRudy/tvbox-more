@@ -18,11 +18,17 @@ ROOT = Path(__file__).resolve().parents[1]
 POOL = "config/candidates.json"
 HOME = "config/home_verified.json"
 CN = dt.timezone(dt.timedelta(hours=8))
+CATALOG = json.loads((ROOT / "config/depots.json").read_text(encoding="utf-8"))
+PUBLIC = "https://tv-bilibili.minifog.org.cn/depot/"
 LIVE = [{"name": "无水精选高可用电视与网络直播", "type": 0,
-         "url": "https://tvbox.wushui.fun/tvboxlive.txt"}]
-DEPOTS = [
+         "url": "https://tvbox.wushui.fun/tvboxlive.txt"}, *CATALOG["lives"]]
+LOCAL_DEPOTS = [
     {"name": "无水 · 家庭直连", "url": "./tvboxvod.json"},
     {"name": "无水 · 备用直连", "url": "./tvboxbackup.json"},
+]
+DEPOTS = LOCAL_DEPOTS + [
+    {"name": author["name"], "url": PUBLIC + author["id"] + ".json"}
+    for author in CATALOG["authors"]
 ]
 WORDS = ("爱情公寓", "西游记")
 MIN_SITES = 2

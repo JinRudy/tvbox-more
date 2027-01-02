@@ -1,0 +1,29 @@
+{
+  "authors": [
+    {"id":"fantaiying", "name":"饭太硬 · 综合", "feed":"fantaiying", "qist":"fty.json"},
+    {"id":"feimao", "name":"肥猫 · 综合", "feed":"feimao", "direct":["https://hello.xn--z7x900a.net/","https://xn--z7x900a.net/"]},
+    {"id":"fty0826", "name":"饭太硬 · 0826", "qist":"0826.json"},
+    {"id":"fty0821", "name":"饭太硬 · 增强 0821", "qist":"0821.json"},
+    {"id":"fty0825", "name":"饭太硬 · PG 0825", "qist":"0825.json"},
+    {"id":"wangerxiao", "name":"王二小 · WEX", "feed":"wangerxiao", "direct":["https://9280.kstore.vip/newwex.json","https://9280.kstore.space/wex.json","https://d.kstore.dev/download/9280/wex.json"]},
+    {"id":"xiaosa", "name":"潇洒", "feed":"xiaosa", "qist":"xiaosa/api.json"},
+    {"id":"moyuer", "name":"摸鱼儿", "feed":"moyuer", "direct":["https://6800.kstore.vip/fish.json","https://www.y456y.com/"]},
+    {"id":"aowu", "name":"嗷呜", "feed":"aowu", "direct":["https://9763.kstore.vip/aowu.json"]},
+    {"id":"lainisi", "name":"菜妮丝", "feed":"lainisi", "direct":["https://tv.xn--yhqu5zs87a.top/"]},
+    {"id":"xiaoma", "name":"小马 · 体育", "feed":"xiaoma", "direct":["https://szyyds.cn/tv/x.json"]},
+    {"id":"jsm", "name":"高天 · JSM 体育", "qist":"jsm.json"},
+    {"id":"js", "name":"高天 · JS", "qist":"js.json"},
+    {"id":"fm0827", "name":"高天 · FM 0827", "qist":"0827.json"},
+    {"id":"dianshi", "name":"高天 · 电视", "qist":"dianshi.json"},
+    {"id":"yingmi", "name":"动漫城 · 动漫", "direct":["https://www.yingm.cc/dm/dm.json"]},
+    {"id":"pengjiu", "name":"鹏九", "direct":["https://mcp2016.github.io/TVBox/pj.json","https://raw.githubusercontent.com/mcp2016/TVBox/main/pj.json"]},
+    {"id":"lushunming", "name":"L 佬", "direct":["https://android.lushunming.qzz.io/json/index.json"]},
+    {"id":"tsq", "name":"TSQ · 荐片", "direct":["https://tv.203511.xyz/0821.json"]}
+  ],
+  "lives": [
+    {"name":"饭太硬 · 虎牙一起看", "type":0, "url":"https://sub.ottiptv.cc/huyayqk.m3u"},
+    {"name":"饭太硬 · 斗鱼一起看", "type":0, "url":"https://sub.ottiptv.cc/douyuyqk.m3u"},
+    {"name":"肥猫 · 综合电视", "type":0, "url":"https://down.nigx.cn/raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u"},
+    {"name":"高天 · 电视精选", "type":0, "url":"https://cdn.jsdmirror.com/gh/qist/tvbox@master/list.txt"}
+  ]
+}

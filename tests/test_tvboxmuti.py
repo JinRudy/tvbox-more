@@ -19,12 +19,29 @@ class PublishedConfig(unittest.TestCase):
 
     def test_default_depot_and_lives(self):
         self.assertEqual(set(self.depot), {"urls", "lives"})
-        self.assertEqual([e["url"] for e in self.depot["urls"]], ["./tvboxvod.json", "./tvboxbackup.json"])
+        self.assertEqual([e["url"] for e in self.depot["urls"][:2]], ["./tvboxvod.json", "./tvboxbackup.json"])
         self.assertEqual(self.depot["lives"], gen.LIVE)
         self.assertEqual(gen.LIVE[0]["url"], "https://tvbox.wushui.fun/tvboxlive.txt")
         for base in ("https://raw.githubusercontent.com/JinRudy/tvbox-more/main/", "https://tvbox.wushui.fun/"):
-            for item in self.depot["urls"]:
+            for item in self.depot["urls"][:2]:
                 self.assertEqual(urljoin(base + "tvboxmuti.json", item["url"]), base + item["url"][2:])
+
+    def test_public_author_depots_survive_generation(self):
+        catalog = gen.read(ROOT / "config/depots.json")
+        authors = catalog["authors"]
+        ids = [a["id"] for a in authors]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue({"feimao", "fantaiying", "fty0826", "fty0821", "fty0825", "wangerxiao"} <= set(ids))
+        for author in authors:
+            self.assertRegex(author["id"], r"^[a-z0-9_-]+$")
+        self.assertEqual(self.depot["urls"][2:], [
+            {"name": a["name"], "url": gen.PUBLIC + a["id"] + ".json"} for a in authors])
+        self.assertEqual(len({row["url"] for row in self.depot["urls"]}), len(self.depot["urls"]))
+        for file in ("tvboxvod.json", "tvboxbackup.json"):
+            self.assertEqual(gen.read(ROOT / file)["lives"], self.depot["lives"])
+        self.assertTrue(all(row["url"].startswith("https://") for row in gen.LIVE))
+        self.assertTrue(any("饭太硬" in row["name"] for row in gen.LIVE))
+        self.assertTrue(any("肥猫" in row["name"] for row in gen.LIVE))
 
     def test_configs_match_known_sites_in_candidate_order(self):
         self.assertEqual(set(self.record), {"date", "verified"})
@@ -33,7 +50,7 @@ class PublishedConfig(unittest.TestCase):
         self.assertEqual(len(allowed), len(self.record["verified"]), "接口变更后请重新验证家宽")
         actual = {"tvboxmuti.json": self.depot}
         deployed = []
-        for entry in self.depot["urls"]:
+        for entry in self.depot["urls"][:2]:
             name = entry["url"][2:]
             config = gen.read(ROOT / name)
             self.assertTrue(config["sites"])

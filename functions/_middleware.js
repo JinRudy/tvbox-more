@@ -38,9 +38,11 @@ export async function onRequest(context) {
 
   try {
     const data = await response.json();
-    // 只接受两个精确匹配的同目录路径，绝不向外仓、跳转链接或直播地址附加密钥。
+    // 只有两个自建文件允许继承密钥。公开作者仓必须使用固定的公开路径。
     if (!Array.isArray(data.urls) || data.urls.length === 0) throw new Error();
     for (const item of data.urls) {
+      if (typeof item.url !== "string") throw new Error();
+      if (/^https:\/\/tv-bilibili\.minifog\.org\.cn\/depot\/[a-z0-9_-]+\.json$/.test(item.url)) continue;
       if (!children.has(item.url)) throw new Error();
       const child = new URL(item.url, url);
       child.searchParams.set("key", provided);

@@ -104,6 +104,26 @@
       "name": "无水精选高可用电视与网络直播",
       "type": 0,
       "url": "https://tvbox.wushui.fun/tvboxlive.txt"
+    },
+    {
+      "name": "饭太硬 · 虎牙一起看",
+      "type": 0,
+      "url": "https://sub.ottiptv.cc/huyayqk.m3u"
+    },
+    {
+      "name": "饭太硬 · 斗鱼一起看",
+      "type": 0,
+      "url": "https://sub.ottiptv.cc/douyuyqk.m3u"
+    },
+    {
+      "name": "肥猫 · 综合电视",
+      "type": 0,
+      "url": "https://down.nigx.cn/raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u"
+    },
+    {
+      "name": "高天 · 电视精选",
+      "type": 0,
+      "url": "https://cdn.jsdmirror.com/gh/qist/tvbox@master/list.txt"
     }
   ]
 }

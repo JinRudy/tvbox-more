@@ -7,6 +7,82 @@
     {
       "name": "无水 · 备用直连",
       "url": "./tvboxbackup.json"
+    },
+    {
+      "name": "饭太硬 · 综合",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/fantaiying.json"
+    },
+    {
+      "name": "肥猫 · 综合",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/feimao.json"
+    },
+    {
+      "name": "饭太硬 · 0826",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/fty0826.json"
+    },
+    {
+      "name": "饭太硬 · 增强 0821",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/fty0821.json"
+    },
+    {
+      "name": "饭太硬 · PG 0825",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/fty0825.json"
+    },
+    {
+      "name": "王二小 · WEX",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/wangerxiao.json"
+    },
+    {
+      "name": "潇洒",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/xiaosa.json"
+    },
+    {
+      "name": "摸鱼儿",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/moyuer.json"
+    },
+    {
+      "name": "嗷呜",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/aowu.json"
+    },
+    {
+      "name": "菜妮丝",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/lainisi.json"
+    },
+    {
+      "name": "小马 · 体育",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/xiaoma.json"
+    },
+    {
+      "name": "高天 · JSM 体育",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/jsm.json"
+    },
+    {
+      "name": "高天 · JS",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/js.json"
+    },
+    {
+      "name": "高天 · FM 0827",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/fm0827.json"
+    },
+    {
+      "name": "高天 · 电视",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/dianshi.json"
+    },
+    {
+      "name": "动漫城 · 动漫",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/yingmi.json"
+    },
+    {
+      "name": "鹏九",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/pengjiu.json"
+    },
+    {
+      "name": "L 佬",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/lushunming.json"
+    },
+    {
+      "name": "TSQ · 荐片",
+      "url": "https://tv-bilibili.minifog.org.cn/depot/tsq.json"
     }
   ],
   "lives": [
@@ -14,6 +90,26 @@
       "name": "无水精选高可用电视与网络直播",
       "type": 0,
       "url": "https://tvbox.wushui.fun/tvboxlive.txt"
+    },
+    {
+      "name": "饭太硬 · 虎牙一起看",
+      "type": 0,
+      "url": "https://sub.ottiptv.cc/huyayqk.m3u"
+    },
+    {
+      "name": "饭太硬 · 斗鱼一起看",
+      "type": 0,
+      "url": "https://sub.ottiptv.cc/douyuyqk.m3u"
+    },
+    {
+      "name": "肥猫 · 综合电视",
+      "type": 0,
+      "url": "https://down.nigx.cn/raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u"
+    },
+    {
+      "name": "高天 · 电视精选",
+      "type": 0,
+      "url": "https://cdn.jsdmirror.com/gh/qist/tvbox@master/list.txt"
     }
   ]
 }
