@@ -1,137 +1,127 @@
-import json
+import contextlib
+import io
 import os
-import re
+from pathlib import Path
+import sys
+import tempfile
 import unittest
-from urllib.parse import urlparse
+from unittest.mock import patch
 
-class TestTVBoxMultiConfig(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.config_path = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "../tvboxmuti.json")
-        )
-        with open(cls.config_path, "r", encoding="utf-8") as f:
-            cls.data = json.load(f)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import discover
+import generate as gen
+import run_all_cleaners
+from check_dns import Network, ProbeError
 
-    def test_file_exists_and_is_valid_json(self):
-        """测试配置文件存在且为合法 JSON"""
-        self.assertTrue(os.path.exists(self.config_path))
-        self.assertIsInstance(self.data, dict)
 
-    def test_urls_structure_and_completeness(self):
-        """测试 urls 列表的完整性与条目格式"""
-        self.assertIn("urls", self.data, "多仓配置必须包含 'urls' 字段")
-        urls = self.data["urls"]
-        self.assertIsInstance(urls, list)
-        self.assertGreaterEqual(len(urls), 20, "有效多仓源数量不应少于 20 条")
+class Publication(unittest.TestCase):
+    def setUp(self):
+        # 合成样本与正式候选数量无关，避免测试样本数变成线上发布下限。
+        rows = [{"key": f"site{i}", "name": f"测试{i}", "categories": ["国产剧"],
+                 "api": f"https://site{i}.example/api.php/provide/vod/"} for i in range(5)]
+        self.rows = rows
+        self.sites = gen.candidates(rows)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "config").mkdir()
+        gen.write_all(self.root, {gen.POOL: rows, gen.HOME: gen.home_record(self.sites[:4]),
+                                  **gen.compose(self.sites[:4], 4)})
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
 
-        seen_urls = set()
-        for idx, item in enumerate(urls):
-            self.assertIn("name", item, f"第 {idx} 项缺少 'name' 字段")
-            self.assertIn("url", item, f"第 {idx} 项缺少 'url' 字段")
-            self.assertIsInstance(item["name"], str)
-            self.assertIsInstance(item["url"], str)
-            self.assertTrue(item["name"].strip(), f"第 {idx} 项 'name' 不能为空")
-            
-            raw_url = item["url"].strip()
-            self.assertTrue(
-                raw_url.startswith("http://") or raw_url.startswith("https://"),
-                f"URL 格式不合法: {raw_url}"
-            )
-            # 校验无重复 URL
-            self.assertNotIn(raw_url, seen_urls, f"发现重复的源 URL: {raw_url}")
-            seen_urls.add(raw_url)
+    def snapshot(self):
+        return {p.name: p.read_bytes() for p in self.root.rglob("*.json")}
 
-            # 校验域名不含未转码的中文字符（应转为 punycode）
-            parsed = urlparse(raw_url)
-            self.assertFalse(
-                re.search(r'[\u4e00-\u9fa5]', parsed.netloc),
-                f"域名包含中文字符，应转换为 Punycode: {parsed.netloc}"
-            )
+    def run_with(self, passed, **kwargs):
+        with patch.object(gen, "probe", side_effect=lambda site, *_: site in passed):
+            return gen.run(Network(), root=self.root, **kwargs)
 
-    def test_lives_structure_and_completeness(self):
-        """测试根节点 lives 直播源定义"""
-        self.assertIn("lives", self.data, "混合多仓配置必须包含 'lives' 直播源字段")
-        lives = self.data["lives"]
-        self.assertIsInstance(lives, list)
-        self.assertGreaterEqual(len(lives), 1, "lives 列表不能为空")
+    def test_failed_site_removed_and_later_recovered(self):
+        self.run_with(self.sites[1:], publish=True)
+        self.assertEqual(gen.read(self.root / "tvboxvod.json")["sites"], self.sites[1:3])
+        self.assertEqual(gen.read(self.root / "tvboxbackup.json")["sites"], self.sites[3:4])
+        self.assertEqual(gen.read(self.root / gen.POOL), self.rows)
+        self.run_with(self.sites, publish=True)
+        self.assertEqual(gen.read(self.root / "tvboxvod.json")["sites"], self.sites[:3])
+        self.assertEqual(gen.read(self.root / "tvboxbackup.json")["sites"], self.sites[3:4])
 
-        for idx, item in enumerate(lives):
-            self.assertIn("name", item, f"直播项 {idx} 缺少 'name'")
-            self.assertIn("url", item, f"直播项 {idx} 缺少 'url'")
-            self.assertIn("type", item, f"直播项 {idx} 缺少 'type'")
-            self.assertIsInstance(item["type"], int)
-            raw_url = item["url"].strip()
-            self.assertTrue(
-                raw_url.startswith("http://") or raw_url.startswith("https://"),
-                f"直播 URL 格式不合法: {raw_url}"
-            )
-            # 校验不含失效的 kimentanm / fanmingming
-            self.assertNotIn("fanmingming", raw_url.lower(), "严禁包含已失效的 fanmingming/kimentanm 直播源")
-            self.assertNotIn("kimentanm", item.get("name", "").lower(), "严禁包含 kimentanm 直播项")
+    def test_cross_check_excludes_failures_even_when_primary_resolver_passes(self):
+        with patch.object(gen, "probe", return_value=True), patch.object(
+                gen, "audit", side_effect=lambda site, *_: (site != self.sites[0], "sample")):
+            files = gen.run(Network(), cross_checks=[Network()], root=self.root)
+        self.assertEqual(files["tvboxvod.json"]["sites"], self.sites[1:3])
+        self.assertEqual(files["tvboxbackup.json"]["sites"], self.sites[3:4])
 
-        # 校验包含虎牙/斗鱼/抖音等网络平台直播源
-        has_platform_stream = any(
-            any(k in l.get("name", "") for k in ["虎牙", "斗鱼", "抖音", "网络直播"])
-            for l in lives
-        )
-        self.assertTrue(has_platform_stream, "lives 中必须包含多平台网络直播源(虎牙/斗鱼/抖音等)")
+    def test_no_blind_backfill_or_partial_write(self):
+        baseline = self.snapshot()
+        for passed in ([], self.sites[:1], self.sites[3:]):
+            with self.assertRaises(ValueError):
+                self.run_with(passed, publish=True)
+            self.assertEqual(self.snapshot(), baseline)
+        with self.assertRaises(ValueError):
+            gen.compose(self.sites[:2], 5)
+        with self.assertRaises(TypeError):
+            gen.write_all(self.root, {"tvboxvod.json": {}, "tvboxbackup.json": object()})
+        self.assertEqual(self.snapshot(), baseline)
 
-    def test_no_m3u_in_urls(self):
-        """测试点播 urls 中绝不应混入 .m3u 纯直播文件，避免点播提示'配置加载失败'"""
-        urls = self.data.get("urls", [])
-        for item in urls:
-            u = item.get("url", "").lower()
-            n = item.get("name", "")
-            self.assertFalse(
-                u.endswith(".m3u") or u.endswith(".m3u8") or "gather.m3u" in u,
-                f"点播仓中混入了 .m3u 直播源文件，会导致TVBox加载失败: {n} -> {u}"
-            )
+    def test_read_only_preview(self):
+        before = self.snapshot()
+        self.run_with(self.sites[1:])
+        self.assertEqual(self.snapshot(), before)
 
-    def test_core_sources_coverage(self):
-        """测试核心主流源的覆盖情况与顶级双雄置顶"""
-        urls = self.data.get("urls", [])
-        self.assertGreaterEqual(len(urls), 2)
-        
-        # 验证前3位包含自建透明主仓与饭太硬/肥猫主力源
-        top3_names = " ".join([u.get("name", "") for u in urls[:3]])
-        self.assertTrue(
-            "自建" in top3_names or "肥猫" in top3_names,
-            f"前3位必须包含自建透明主仓或肥猫主仓，当前为: {top3_names}"
-        )
-        self.assertTrue(
-            "饭太硬" in top3_names or "精选主力" in top3_names,
-            f"前3位必须包含饭太硬或精选主力，当前为: {top3_names}"
-        )
+    def test_cloud_cannot_issue_home_approval(self):
+        with patch.dict(os.environ, GITHUB_ACTIONS="true"):
+            with self.assertRaises(ValueError):
+                self.run_with(self.sites, record_home=True)
+        with patch.dict(os.environ, GITHUB_ACTIONS=""):
+            self.run_with(self.sites, record_home=True)
+        record = gen.read(self.root / gen.HOME)
+        self.assertEqual(gen.trusted(self.sites, record), self.sites)
+        changed = dict(self.sites[0], api="https://changed.example/api/provide/vod")
+        self.assertNotIn(changed, gen.trusted([changed], record))
 
-        # 验证俊于线路不在前5位
-        top5_names = [u.get("name", "") for u in urls[:5]]
-        self.assertFalse(
-            any("俊于" in n for n in top5_names),
-            f"俊于线路因仅存360独苗，已降级，不得占据前5位: {top5_names}"
-        )
+    def test_missing_proof_blocks_publication(self):
+        (self.root / gen.HOME).unlink()
+        with self.assertRaises(ValueError):
+            self.run_with(self.sites, publish=True)
 
-    def test_no_malicious_or_blacklisted_sources(self):
-        """测试严禁包含已知的流氓弹窗、遮罩锁定及恶意引流黑名单源"""
-        urls = self.data.get("urls", [])
-        blacklist_indicators = [
-            "124.223.214.31",
-            "47.96.82.41",
-            "starlink.fan",
-            "鸭先知IP"
-        ]
-        for item in urls:
-            u = item.get("url", "")
-            n = item.get("name", "")
-            for bl in blacklist_indicators:
-                self.assertNotIn(
-                    bl, u,
-                    f"安全违规: 配置中包含恶意黑名单URL ({bl}) -> {n}: {u}"
-                )
-                self.assertNotIn(
-                    bl, n,
-                    f"安全违规: 配置中包含恶意黑名单名称 ({bl}) -> {n}: {u}"
-                )
+    def test_retry_and_two_different_home_probes(self):
+        with patch.object(gen, "audit", side_effect=[(False, "x"), (True, "ok")]) as audit:
+            self.assertTrue(gen.probe(self.sites[0], Network(), False))
+            self.assertEqual([c.args[2] for c in audit.call_args_list], list(gen.WORDS))
+        with patch.object(gen, "audit", side_effect=[(True, "ok"), (False, "x"), (False, "x")]):
+            self.assertFalse(gen.probe(self.sites[0], Network(), True))
+
+    def test_candidates_are_not_arbitrary_configs(self):
+        row = self.rows[0]
+        for changes in ({"jar": "plugin"}, {"api": "http://bad.example/api/provide/vod"},
+                        {"api": row["api"] + "?key=example"}, {"categories": ["成人"]},
+                        {"categories": []}, {"name": "加群"}):
+            with self.assertRaises((ValueError, ProbeError)):
+                gen.candidates([dict(row, **changes)])
+        with self.assertRaises(ValueError):
+            gen.candidates([row, dict(row, key="other")])
+
+    def test_discovery_only_reports_clean_https_endpoints(self):
+        row = self.sites[0]
+        data = {"sites": [row, dict(row, type=3), dict(row, name="成人"), None,
+                          dict(row, playUrl="external"), dict(row, api=row["api"] + "?key=example"),
+                          dict(row, api="https://127.0.0.1/api/provide/vod"), dict(row, jar="bad")]}
+        self.assertEqual([api for _, api in discover.extract(data)], [row["api"]])
+        with self.assertRaises(ProbeError):
+            list(discover.extract({"error": 403}))
+
+    def test_live_circuit_breaker(self):
+        old = self.root / "tvboxlive.txt"
+        old.write_text("last good")
+        with patch.object(run_all_cleaners, "build_cleaned_live_channels", return_value=1):
+            with self.assertRaises(ValueError):
+                run_all_cleaners.refresh_live(self.root)
+        self.assertEqual(old.read_text(), "last good")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,43 +1,102 @@
 name: TVBox Cleaner & Governance Pipeline
 
 on:
+  push:
+    branches: [main]
   schedule:
-    # 每天 UTC 04:00 与 16:00 定时执行 (对应北京时间 12:00 与 00:00)
+    # 北京时间 12:00 / 00:00，实际启动时间由 Actions 排队决定
     - cron: '0 4,16 * * *'
-  workflow_dispatch: # 支持在 GitHub 仓库操作界面随时手动一键触发
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 检查或发布范围
+        type: choice
+        options: [check, all, live, vod]
+        default: check
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  clean-and-publish:
+  check:
+    if: github.event_name == 'push' || inputs.target == 'check'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 12
     steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 设置 Python 3.10 环境
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
         with:
-          python-version: '3.10'
-
-      - name: 运行 TVBox 源治理与深度清洗引擎
-        run: |
-          python3 scripts/run_all_cleaners.py
-
-      - name: 运行质量测试门禁 (TDD Validation)
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 配置、探测逻辑与私有入口回归测试
         run: |
           python3 -m unittest discover tests
+          node --test tests/middleware.mjs
+      - name: 云端复测候选，预览结果不发布
+        run: python3 -u scripts/generate.py
+      - name: 查看上游新增的原生接口
+        if: always() && !cancelled()
+        run: python3 scripts/discover.py
 
-      - name: 提交并推送到 GitHub 远程仓库
+  refresh:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target != 'check'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: tvbox-publish-main
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: 直播单独构建与验收
+        if: inputs.target != 'vod'
+        id: live
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add tvboxlive.txt tvboxvod.json tvboxmuti.json
-          if git diff --staged --quiet; then
-            echo "无实质内容更新，无需提交。"
-          else
-            git commit -m "chore(auto): GitHub Actions 自动清洗、切片体检与源治理更新 [skip ci]"
-            git push origin main
+          python3 scripts/cleaner_live.py
+          python3 -m unittest discover -s tests -p test_tvboxlive.py
+      - uses: actions/setup-node@v6
+        if: inputs.target != 'live'
+        id: node
+        continue-on-error: true
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 点播只发布通过家宽准入和云端复测的站点
+        if: inputs.target != 'live' && steps.node.outcome == 'success'
+        id: vod
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          python3 -u scripts/generate.py --publish
+          (cd tests && python3 -m unittest test_tvbox test_tvboxmuti test_tvboxvod)
+          node --test tests/middleware.mjs
+      - name: 仅提交验收通过的文件组
+        env:
+          LIVE: ${{ steps.live.outcome }}
+          VOD: ${{ steps.vod.outcome }}
+          NODE: ${{ steps.node.outcome }}
+        run: |
+          if [[ "$LIVE" == success ]]; then git add -- tvboxlive.txt; fi
+          if [[ "$VOD" == success ]]; then git add -- tvboxmuti.json tvboxvod.json tvboxbackup.json; fi
+          if ! git diff --staged --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git commit -m "chore(auto): 更新已通过检查的 TVBox 配置 [skip ci]"
+            git push origin HEAD:main
           fi
+          if [[ "$LIVE" == failure || "$NODE" == failure || "$VOD" == failure ]]; then
+            echo "::error::未通过的文件组保留上一版，直播 $LIVE，点播 $VOD，Node $NODE"
+            exit 1
+          fi
+      - name: 报告待审核的新地址，不修改候选池
+        if: always() && !cancelled() && inputs.target != 'live'
+        run: python3 scripts/discover.py

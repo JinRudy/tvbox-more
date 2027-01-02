@@ -1,67 +1,70 @@
-# TVBox 聚合多仓与高可用直播源配置
+# TVBox 家庭点播与直播
 
-本仓库维护了一套针对 **TVBox、影视仓、OK影音** 等播放器的高可用混合配置文件（多仓点播 + 全局电视直播源）。
+适用于 FongMi 及支持原生 JSON 站点的客户端。点播只发布经过家宽实测的 HTTPS 接口，不要求改 DNS、指定 IP、安装第三方 JAR 或设置网盘凭据。请仅访问有权使用的内容。
 
----
+## 电视怎么填
 
-## 🌟 核心特性
-
-1. **多仓 + 直播混合支持 (Hybrid Config)**：
-   - 包含 **40+ 条** 并发测活可用的精选多仓源（饭太硬全系、肥猫、王二小、俊于、高天流云、体育专线、少儿动漫等）；
-   - 根节点内置 **4 组** 高可用全国央视/卫视直播源（支持 IPv6/IPv4 自适应、4K 超清、EPG 电视节目单与高清台标）。
-2. **全自动化测活与死链剔除**：
-   - 内置并发健康检测脚本，自动剔除 404、401、证书失效及超时死链；
-   - 自动将中文域名转换为 Punycode，保证老旧电视盒子的 WebKit 解析兼容性。
-3. **清晰的分组与分类编排**：
-   - `⭐[精选主力]`：饭太硬、肥猫、王二小、胖鸭、俊于等主线仓
-   - `⚽[体育专线]`：东篱体育、高天JSM体育、小马体育等
-   - `👶[少儿动漫]`：夜猫少儿、动漫城等
-   - `🎬[综合影视]`：30 余条各类高画质影视聚合线路
-   - `📦[综合多仓]`：整合各大多仓入口
-   - `📡[电视专线]`：即使在不支持根级 lives 的极老旧盒子上，也可在多仓列表中一键切换至纯直播专线。
-
----
-
-## 🚀 使用方法
-
-在 TVBox 或影视仓等播放器的 **【设置】 -> 【配置地址】** 中直接填入：
-
-```text
-https://tvbox.wushui.fun/tvboxmuti.json
-```
-
-备用 GitHub 源站直链 / 加速镜像：
+在 FongMi 的配置页添加下面的多仓地址。它登记主仓和备用仓，先打开主仓。需要时在配置列表手动切换到备用仓。
 
 ```text
 https://raw.githubusercontent.com/JinRudy/tvbox-more/main/tvboxmuti.json
-https://gh-proxy.com/https://raw.githubusercontent.com/JinRudy/tvbox-more/main/tvboxmuti.json
 ```
 
----
+同一仓库的 Vercel 部署也可以通过 `https://tv-bilibili.minifog.org.cn/tvboxmuti.json` 访问。公开地址不接收私有密钥。
 
-## 🛠️ 维护与自动更新
+如果客户端不识别多仓相对路径，或者多仓加载慢，可把对应子仓直接作为点播配置，少下载一次文件。
 
-本项目包含完整的自动化检测与测试套件：
+| 用途 | 公开地址 |
+| --- | --- |
+| 主仓 | `https://raw.githubusercontent.com/JinRudy/tvbox-more/main/tvboxvod.json` |
+| 备用 | `https://raw.githubusercontent.com/JinRudy/tvbox-more/main/tvboxbackup.json` |
+| 原有直播 | `https://tvbox.wushui.fun/tvboxlive.txt` |
 
-### 1. 运行自动化测活与生成
-```bash
-python3 scripts/audit_and_generate.py
-```
+如果本地宽带访问 GitHub Raw 不稳定，可下载单个子仓 JSON 导入，或将三个 JSON 保持文件名放在同一目录供客户端访问。本地文件需要手动更新，不能把电脑文件路径当作电视网址。
 
-### 2. 运行配置合规性单元测试
-```bash
+**私有部署**　Cloudflare Pages 启用 `AUTH_KEY` 后，应沿用带密钥的私有入口。中间件只会给同目录的两个子仓传递密钥，不会附加到直播或第三方接口。未授权的 JSON 请求应返回 403。GitHub 上的静态配置是公开的，切勿把真实密钥、Cookie、Token 写进仓库、日志或第三方代理地址。私有域名的鉴权不保护 GitHub 上的公开文件。
+
+## 站点筛选与更新
+
+1. `config/candidates.json` 独立保存候选站和首选分类，按优先级排列。原生 API 限定为不同域名，候选失败不会被永久删除。来源包括原自建站和旧目录中 Qist 的原生站。上游整仓、插件以及自带的解析器都不会直接进入正式配置。
+2. `scripts/discover.py` 从已知上游提取尚未收录的 HTTPS 原生接口，在任务日志中列出。新地址需要审核后加入候选池并实测。工具只读 JSON，不加载上游脚本。
+3. 家宽复测检查 DNS、TCP、TLS、首页、首选分类、搜索与详情。分类首项的更新时间必须在最近七天内。对搜索结果的首集和分类首项的末集分别检查 HLS 清单及开头、中间各一个 TS 分片，每个最多读取 16 KiB。两个搜索样本都通过、且所有指定的交叉 DNS 测试都通过才更新 `config/home_verified.json`。记录只含日期和站点配置摘要，不记录家庭 IP。更改站点配置后原记录失效。
+4. GitHub Actions 每天 UTC 04:00 和 16:00 计划运行。对候选池重新检测，失败时换关键词复查。仅发布已有家宽记录且本轮通过的站点。连续两次失败的站本轮不发布，恢复后可自动回归。家宽记录超过 14 天时提醒复测，云端不会自行刷新家宽记录。
+5. 主仓按顺序最多取 3 个站，至少留 1 个不同域名给备用仓。总数少于 2 个或不足上次家宽验证数的一半时，整组保留上一版并报错。直播单独验收，失败的文件组不会阻止另一组发布。文件未变化时不会生成空提交。
+
+静态 JSON 只存接口，实际节目列表由各站即时返回。云端网络与家庭宽带的可达性可能不同。抽样不能证明完整播放、硬件解码或所有运营商均可用。未能确认的加密分片不会自动入选。分类仅影响客户端展示，**不能代替家长控制**，不保证搜索结果、首页推荐和广告适合儿童。
+
+## 本地维护
+
+使用 Python 3.10+ 和 Node.js 24。默认检查只需标准库，显式指定 DNS 时另需 dnspython。在仓库根目录执行。
+
+```sh
+# 离线测试
 python3 -m unittest discover tests
+node --test tests/middleware.mjs
+
+# 查看新接口与复测预览，不写配置
+python3 scripts/discover.py
+python3 scripts/generate.py
+
+# 家宽验证并写入记录、主仓、备用仓和目录。请在真实直连网络下运行
+python3 scripts/generate.py --record-home
+
+# 或在 macOS 虚拟网卡环境指定实际网卡和家庭路由器，追加其他 DNS 做交叉验证
+python3 -m pip install dnspython
+python3 scripts/generate.py --record-home --interface en0 --dns 192.168.1.1 --dns 223.5.5.5 --dns 114.114.114.114
+
+# 使用已保存的家宽记录复测并生成点播，或只构建直播
+python3 scripts/generate.py --publish
+python3 scripts/run_all_cleaners.py --only live
 ```
 
----
+重复指定 DNS 时，第一组执行完整测试，后续每一组再验证一次搜索与近期剧集。macOS 指定网卡后，显式 DNS 查询和 HTTPS 请求都会绑定该网卡。不会修改系统设置。家宽验证命令仅更新本地文件。检查差异和测试结果后将候选池、记录和三个 JSON 一起提交。Actions 中手动选择 `check` 仅检查，`vod`、`live`、`all` 分别发布对应文件组。推送到 main 会运行只读检查。
 
-## 📺 B 站直播动态解析网关 (Vercel 香港节点)
+## 直播维护
 
-针对 TVBox / 电视端原生播放 B 站直播流防盗链（403）、WAF 风控（412）以及 Token 定时失效问题，本项目提供基于 Vercel 香港边缘节点的动态 302 重定向服务：
+原直播仍用 `tvboxlive.txt`，主仓和备用仓都保留 `lives`。现有代理、直播分组及 B 站动态直播地址不变。B 站频道需保留以下请求头格式，实际可用性取决于房间开播和上游响应。
 
-- **服务域名**：`https://tv-bilibili.minifog.org.cn/bili/:room_id`
-- **使用规范**：在电视播放源中追加标准 Referer 防盗链标头即可实现 100% 稳定秒开：
-  ```text
-  https://tv-bilibili.minifog.org.cn/bili/6#User-Agent=Mozilla/5.0&Referer=https://live.bilibili.com/
-  ```
-
+```text
+https://tv-bilibili.minifog.org.cn/bili/6#User-Agent=Mozilla/5.0&Referer=https://live.bilibili.com/
+```

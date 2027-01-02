@@ -1,51 +1,119 @@
-import os
+import datetime as dt
 import json
+from pathlib import Path
+import sys
 import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
-class TestTVBoxVodConfig(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.vod_path = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "../tvboxvod.json")
-        )
-        cls.data = {}
-        if os.path.exists(cls.vod_path):
-            with open(cls.vod_path, "r", encoding="utf-8") as f:
-                cls.data = json.load(f)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_dns as net
+import check_vod as vod
+import generate as gen
 
-    def test_file_exists_and_valid_json(self):
-        """测试自建点播主仓 tvboxvod.json 存在且为合法 JSON"""
-        self.assertTrue(os.path.exists(self.vod_path), "tvboxvod.json 必须存在")
-        self.assertIsInstance(self.data, dict, "根节点必须是 JSON Object")
+MANIFEST = "#EXTM3U\n" + "".join(f"#EXTINF:4,\n{i}.ts\n" for i in range(12))
+TS = (b"\x47" + bytes(187)) * 8
+ITEM = {"vod_play_url": "第1集$https://media.example/watch.m3u8"}
 
-    def test_sites_exist_and_zero_blackbox(self):
-        """测试 100% 纯净开源原生协议 (零黑匣子 spider.jar)"""
-        sites = self.data.get("sites", [])
-        self.assertGreaterEqual(len(sites), 3, "经过《爱情公寓》压测后至少保留 3 个高质量开源站点")
-        
-        # 验证每个站点都是原生 type: 1，绝不依赖第三方神秘 jar
-        for s in sites:
-            self.assertEqual(s.get("type"), 1, f"必须是 TVBox 原生开源 JSON CMS 协议(type: 1): {s.get('name')}")
-            self.assertTrue(s.get("api", "").startswith("http"), f"API 必须是有效 HTTP/HTTPS 地址: {s}")
-            self.assertEqual(s.get("searchable"), 1, "所有站点必须支持搜索")
-            self.assertNotIn("免费订阅", s.get("name", ""))
-            self.assertNotIn("加群", s.get("name", ""))
 
-    def test_pure_opensource_no_token_leak(self):
-        """测试 100% 开源直链纯净化点播主仓，不依赖且不泄露个人敏感网盘 Token"""
-        token_val = self.data.get("token") or ""
-        open_token_val = self.data.get("open_token") or ""
-        self.assertFalse(token_val.startswith("http://") or token_val.startswith("https://"), "纯净主仓不应外挂公开网盘 Token 引用")
-        self.assertEqual(open_token_val, "", "严禁在点播主仓泄露个人 Open Token")
+class CheckPlayback(unittest.TestCase):
+    def setUp(self):
+        self.site = gen.candidates([{"key": "test", "name": "测试", "categories": ["国产剧"],
+                                    "api": "https://site.example/api/provide/vod/"}])[0]
+        self.category = self.site["categories"][0]
+        self.recent = dict(ITEM, vod_id=1, vod_name="新剧", vod_pic="pic",
+                           type_name=self.category, vod_time=str(dt.datetime.now(gen.CN).date()))
+        self.match = dict(self.recent, vod_id=2, vod_name="爱情公寓")
+        self.detail = dict(self.match)
+        self.body = TS
 
-    def test_valid_spider_jar(self):
-        """测试 TVBox 核心必经 Dex Spider Jar 存在且配置完整 (防 Jar包解析失败 报错)"""
-        spider = self.data.get("spider") or ""
-        self.assertTrue(len(spider) > 10, "必须配置有效的 spider jar 路径，严禁为空字符串导致 TVBox 解析崩溃")
-        self.assertIn(";md5;", spider, "spider 配置必须包含标准 MD5 完整性校验")
-        jar_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../jar/fan.txt"))
-        self.assertTrue(os.path.exists(jar_path), "自建托管的 jar/fan.txt 必须存在于仓库中")
-        self.assertGreater(os.path.getsize(jar_path), 500000, "自建 jar 文件体积必须正常 (>500KB)")
+    def serve(self, target, network, piece=False):
+        if piece:
+            return self.body, target
+        if target.endswith(".m3u8"):
+            return MANIFEST.encode(), target
+        query = parse_qs(urlsplit(target).query)
+        item = self.match if "wd" in query else self.detail if "ids" in query else self.recent
+        return json.dumps({"class": [{"type_name": self.category, "type_id": 2}],
+                           "list": [item]}).encode(), target
+
+    def run_probe(self):
+        with patch.object(vod, "fetch", side_effect=self.serve) as fetch:
+            ok, msg = vod.audit(self.site, net.Network(), "爱情公寓")
+            pieces = [c.args[0] for c in fetch.call_args_list if c.kwargs.get("piece")]
+        return ok, msg, pieces
+
+    def test_read_first_and_middle_of_search_and_recent(self):
+        ok, msg, pieces = self.run_probe()
+        self.assertTrue(ok, msg)
+        self.assertEqual(pieces, ["https://media.example/0.ts", "https://media.example/6.ts"] * 2)
+
+    def test_detect_old_results_and_fake_matches(self):
+        self.recent["vod_time"] = "2019-01-01"
+        self.assertIn("七天", self.run_probe()[1])
+        self.recent["vod_time"] = str(dt.datetime.now(gen.CN).date())
+        self.detail["vod_id"] = 999
+        self.assertIn("不符", self.run_probe()[1])
+        self.match["vod_name"] = "爱情公寓 解说"
+        self.assertIn("未命中", self.run_probe()[1])
+
+    def test_downloaded_html_is_not_a_segment(self):
+        self.body = b"<html>" * 500
+        self.assertIn("MPEG-TS", self.run_probe()[1])
+
+    def test_status_and_substrings_do_not_pass(self):
+        for body in (b"{}", b"<html>sites { .m3u8</html>", b'{"code":403}', b'{"list":[]}'):
+            with patch.object(vod, "fetch", return_value=(body, "https://config.example/")):
+                ok, msg = vod.audit(self.site, net.Network(), "爱情公寓")
+                self.assertFalse(ok)
+                self.assertIn("首页", msg)
+
+    def test_follow_nested_manifest_relative_to_redirect(self):
+        master = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nsub/video.m3u8"
+        with patch.object(vod, "fetch", side_effect=[
+                (master, "https://cdn.example/path/master.m3u8"),
+                (MANIFEST.encode(), "https://cdn.example/path/sub/video.m3u8"),
+                (TS, ""), (TS, "")]) as fetch:
+            vod.check_video(ITEM, net.Network(), False)
+            self.assertEqual(fetch.call_args_list[1].args[0], "https://cdn.example/path/sub/video.m3u8")
+            self.assertEqual(fetch.call_args_list[-1].args[0], "https://cdn.example/path/sub/6.ts")
+
+    def test_reject_unverified_playlists(self):
+        for text in ("<html>.m3u8</html>", "#EXTM3U\n", "#EXTM3U\n#EXTINF:3\n1.ts",
+                     MANIFEST + "#EXT-X-KEY:METHOD=AES-128\n", MANIFEST.replace("#EXTM3U", "")):
+            with patch.object(vod, "fetch", return_value=(text.encode(), "https://example.org/")):
+                with self.assertRaises(net.ProbeError):
+                    vod.check_video(ITEM, net.Network(), False)
+
+
+class CheckNetwork(unittest.TestCase):
+    def test_private_dns_and_virtual_proxy_ranges(self):
+        for ip in ("192.168.1.1", "127.0.0.1", "169.254.169.254", "198.18.0.10", "224.0.0.1"):
+            with patch("socket.getaddrinfo", return_value=[(None, None, None, None, (ip, 443))]):
+                with self.assertRaises(net.ProbeError):
+                    net.resolve("example.org", net.Network())
+        for target in ("file:///tmp/test", "http://example.org", "https://u@example.org/",
+                       "https://example.org:999/", "https://127.0.0.1/", "https://localhost/"):
+            with self.assertRaises(net.ProbeError):
+                net.fetch(target, net.Network())
+
+    @patch("check_dns.resolve", return_value="1.1.1.1")
+    @patch("check_dns.socket.socket")
+    @patch("check_dns.TLS.wrap_socket")
+    @patch("check_dns.http.client.HTTPSConnection")
+    def test_encode_unicode_and_check_redirect(self, connection, wrap, stream, resolve):
+        client = connection.return_value
+        resp = client.getresponse.return_value.__enter__.return_value
+        resp.status = 302
+        resp.getheader.return_value = "https://127.0.0.1/secret"
+        with self.assertRaises(net.ProbeError):
+            net.fetch("https://cdn.example/剧.ts?a=%2F", net.Network(), piece=True)
+        self.assertEqual(resolve.call_count, 1)
+        self.assertEqual(client.request.call_args.args[1], "/%E5%89%A7.ts?a=%2F")
+        self.assertEqual(client.request.call_args.kwargs["headers"]["Range"], "bytes=0-16383")
+        self.assertEqual(wrap.call_args.kwargs["server_hostname"], "cdn.example")
+
 
 if __name__ == "__main__":
     unittest.main()
