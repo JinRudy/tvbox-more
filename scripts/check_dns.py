@@ -16,6 +16,12 @@ class ProbeError(Exception):
     """仅包含本地定义的错误，日志中不记录第三方返回内容、URL 参数或凭据。"""
 
 
+class HTTPStatusError(ProbeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"HTTP {status}")
+
+
 @dataclass(frozen=True)
 class Network:
     dns: str | None = None
@@ -108,7 +114,7 @@ def fetch(target, network, *, piece=False):
                         target = url.urljoin(target, resp.getheader("Location"))
                         continue
                     if resp.status != 200 and not (piece and resp.status == 206):
-                        raise ProbeError(f"HTTP {resp.status}")
+                        raise HTTPStatusError(resp.status)
                     stage = "响应正文"
                     data = resp.read(limit if piece else limit + 1)
                     if len(data) > limit:

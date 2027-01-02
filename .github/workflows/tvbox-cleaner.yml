@@ -38,7 +38,7 @@ jobs:
           python3 -m unittest discover tests
           node --test tests/middleware.mjs
       - name: 云端复测候选，预览结果不发布
-        run: python3 -u scripts/generate.py
+        run: python3 -u scripts/generate.py --cloud
       - name: 查看上游新增的原生接口
         if: always() && !cancelled()
         run: python3 scripts/discover.py
@@ -76,7 +76,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         run: |
-          python3 -u scripts/generate.py --publish
+          python3 -u scripts/generate.py --cloud --publish
           (cd tests && python3 -m unittest test_tvbox test_tvboxmuti test_tvboxvod)
           node --test tests/middleware.mjs
       - name: 仅提交验收通过的文件组

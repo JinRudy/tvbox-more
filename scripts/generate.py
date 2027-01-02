@@ -105,21 +105,43 @@ def write_all(root, files):
 
 def probe(site, network, strict):
     """家宽准入要求两个关键词都通过。日常复测仅失败时换词再试。"""
-    messages = []
+    messages, outcomes = [], []
     for word in WORDS:
         ok, msg = audit(site, network, word)
         messages.append(f"{word} / {msg}")
         if strict and not ok:
             ok, msg = audit(site, network, word)
             messages.append(f"{word} 复查 / {msg}")
+        outcomes.append(ok)
         if (strict and not ok) or (not strict and ok):
             break
     print("\n".join(messages), flush=True)
-    return ok
+    if not strict and all(result is None for result in outcomes):
+        return None
+    return bool(ok)
 
 
-def run(network, *, record_home=False, publish=False, cross_checks=(), root=ROOT):
-    if record_home and (publish or os.environ.get("GITHUB_ACTIONS")):
+def cloud_hold(root, known, outcomes, baseline):
+    """多站仅在播放阶段同时被拒时冻结已验证文件。任何 API 失败均不适用。"""
+    files = {name: read(root / name) for name in ("tvboxvod.json", "tvboxbackup.json", "tvboxmuti.json")}
+    current = files["tvboxvod.json"]["sites"] + files["tvboxbackup.json"]["sites"]
+    if any(site not in known or outcomes[site["key"]] is False for site in current):
+        return None
+    uncertain = [s["name"] for s in current if outcomes[s["key"]] is None]
+    if len(uncertain) < 2 or len(uncertain) * 2 < len(current):
+        return None
+    if files != compose([s for s in known if s in current], baseline):
+        raise ValueError("旧版文件与家宽记录不符，不能保留为合格结果")
+    message = "云端只确认了接口，播放未确认：" + "、".join(uncertain) + "。不写入任何点播文件，请以家宽复测为准。"
+    print("::warning::" + message)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print("### 点播保留上一版\n" + message, file=summary)
+    return files
+
+
+def run(network, *, record_home=False, publish=False, cross_checks=(), cloud=False, root=ROOT):
+    if record_home and (cloud or publish or os.environ.get("GITHUB_ACTIONS")):
         raise ValueError("云端不能写入家庭宽带实测记录")
     sites = candidates(read(root / POOL))
     previous = read(root / HOME) if (root / HOME).exists() else None
@@ -133,7 +155,8 @@ def run(network, *, record_home=False, publish=False, cross_checks=(), root=ROOT
             print("::warning::家宽记录超过 14 天，请安排本地复测，云端结果不能代表家宽。")
     with ThreadPoolExecutor(max_workers=4) as executor:
         checks = executor.map(lambda site: probe(site, network, record_home), sites)
-        passed = [s for s, ok in zip(sites, checks) if ok]
+        outcomes = {s["key"]: ok for s, ok in zip(sites, checks)}
+        passed = [s for s in sites if outcomes[s["key"]] is True]
         for i, other in enumerate(cross_checks, 2):
             print(f"交叉测试第 {i} 组，仅复核前面已通过的站点")
             checks = executor.map(lambda site: audit(site, other, WORDS[0]), passed)
@@ -149,7 +172,12 @@ def run(network, *, record_home=False, publish=False, cross_checks=(), root=ROOT
         for site in passed:
             if site not in known:
                 print(f"{site['name']} 尚未通过家宽准入，仅保留在候选池")
-    files = compose(selected, len(previous["verified"]) if previous else 0)
+    baseline = len(previous["verified"]) if previous else 0
+    if cloud and not cross_checks and any(result is None for result in outcomes.values()):
+        retained = cloud_hold(root, known, outcomes, baseline)
+        if retained is not None:
+            return retained
+    files = compose(selected, baseline)
     for name in ("tvboxvod.json", "tvboxbackup.json"):
         print(name, "、".join(s["name"] for s in files[name]["sites"]))
     if record_home:
@@ -166,12 +194,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--record-home", action="store_true", help="双样本实测并更新家宽记录和点播文件")
     mode.add_argument("--publish", action="store_true", help="仅对已有家宽记录的站点执行复测后写入")
+    parser.add_argument("--cloud", action="store_true", help="云端多站媒体受限时仅告警，冻结已验证点播文件")
     parser.add_argument("--dns", action="append", help="本轮专用 IPv4 DNS，可重复指定作交叉测试；需 dnspython")
     parser.add_argument("--interface", help="macOS 直连网卡，例如 en0")
     args = parser.parse_args()
     try:
         networks = [Network(dns, args.interface) for dns in dict.fromkeys(args.dns or [None])]
-        run(networks[0], record_home=args.record_home, publish=args.publish, cross_checks=networks[1:])
+        run(networks[0], record_home=args.record_home, publish=args.publish, cross_checks=networks[1:], cloud=args.cloud)
     except ValueError as exc:
         sys.exit(str(exc))
 

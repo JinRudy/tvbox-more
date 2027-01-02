@@ -58,6 +58,23 @@ class CheckPlayback(unittest.TestCase):
         self.match["vod_name"] = "爱情公寓 解说"
         self.assertIn("未命中", self.run_probe()[1])
 
+    def test_only_media_403_404_can_be_inconclusive(self):
+        for status in (403, 404, 500):
+            def block(target, network, piece=False):
+                if target.endswith(".m3u8"):
+                    raise net.HTTPStatusError(status)
+                return self.serve(target, network, piece)
+            with patch.object(vod, "fetch", side_effect=block):
+                ok, msg = vod.audit(self.site, net.Network(), "爱情公寓")
+                self.assertIs(ok, None if status in (403, 404) else False)
+                if ok is None:
+                    self.assertIn("分类清单", msg)
+                    self.assertIn("搜索清单", msg)
+            with patch.object(vod, "fetch", side_effect=net.HTTPStatusError(status)):
+                ok, msg = vod.audit(self.site, net.Network(), "爱情公寓")
+                self.assertIs(ok, False)
+                self.assertIn("首页", msg)
+
     def test_downloaded_html_is_not_a_segment(self):
         self.body = b"<html>" * 500
         self.assertIn("MPEG-TS", self.run_probe()[1])

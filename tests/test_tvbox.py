@@ -83,6 +83,33 @@ class Publication(unittest.TestCase):
         changed = dict(self.sites[0], api="https://changed.example/api/provide/vod")
         self.assertNotIn(changed, gen.trusted([changed], record))
 
+    def test_cloud_media_failure_freezes_without_publishing_or_changing_home(self):
+        before = self.snapshot()
+        summary = self.root / "summary.md"
+        with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)), patch.object(
+                gen, "audit", return_value=(None, "清单 HTTP 403")), patch.object(gen, "write_all") as write:
+            files = gen.run(Network(), root=self.root, cloud=True, publish=True)
+            write.assert_not_called()
+            self.assertEqual(files["tvboxvod.json"], gen.read(self.root / "tvboxvod.json"))
+            self.assertIn("播放未确认", summary.read_text())
+            with self.assertRaises(ValueError):
+                gen.run(Network(), root=self.root, publish=True)
+            with patch.dict(os.environ, GITHUB_ACTIONS=""), self.assertRaises(ValueError):
+                gen.run(Network(), root=self.root, record_home=True)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cloud_does_not_mask_actual_api_errors(self):
+        with patch.object(gen, "probe", side_effect=lambda s, *_: False if s == self.sites[0] else None):
+            with self.assertRaises(ValueError):
+                gen.run(Network(), root=self.root, cloud=True, publish=True)
+
+    def test_cloud_refuses_malformed_previous_file(self):
+        broken = gen.read(self.root / "tvboxmuti.json")
+        broken["urls"][0]["url"] = "https://wrong.example/config.json"
+        gen.write_all(self.root, {"tvboxmuti.json": broken})
+        with patch.object(gen, "probe", return_value=None), self.assertRaises(ValueError):
+            gen.run(Network(), root=self.root, cloud=True, publish=True)
+
     def test_missing_proof_blocks_publication(self):
         (self.root / gen.HOME).unlink()
         with self.assertRaises(ValueError):
